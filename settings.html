@@ -1,0 +1,166 @@
+<meta charset="utf-8">
+<title>Spotiwidget Settings</title>
+<style>
+  :root { --bg: #fff; --fg: #1a1a1a; --muted: #777; --line: #e4e4e4; --accent: #1db954; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1d1d1f; --fg: #eee; --muted: #999; --line: #3a3a3c; }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font: 13px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--fg); padding: 20px 22px; user-select: none; }
+  h1 { font-size: 16px; margin-bottom: 14px; }
+  section { border-top: 1px solid var(--line); padding: 14px 0; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 10px; }
+  label.row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; gap: 10px; }
+  input[type=text] { flex: 1; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; }
+  input[type=color] { width: 40px; height: 26px; border: 1px solid var(--line); border-radius: 6px; background: transparent; padding: 1px 2px; cursor: pointer; }
+  .radios { display: flex; gap: 6px; }
+  .radios button {
+    flex: 1; padding: 7px 0; border: 1px solid var(--line); background: transparent; color: var(--fg);
+    border-radius: 8px; cursor: pointer; font: inherit;
+  }
+  .radios button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.action {
+    padding: 8px 18px; border: 0; border-radius: 8px; background: var(--accent); color: #fff;
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button.action.secondary { background: transparent; border: 1px solid var(--line); color: var(--fg); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .hint a { color: var(--accent); }
+
+  /* hover hot-zone editor: a miniature of the screen's top edge */
+  #strip {
+    position: relative; height: 30px; border: 1px solid var(--line); border-radius: 8px;
+    background: repeating-linear-gradient(90deg, transparent 0 9px, var(--line) 9px 10px);
+    margin-top: 8px; overflow: hidden; touch-action: none;
+  }
+  #zone {
+    position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 45%, transparent);
+    border: 1px solid var(--accent); border-radius: 6px; cursor: grab;
+  }
+  #zone .h {
+    position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize;
+  }
+  #zone .h.l { left: -2px; } #zone .h.r { right: -2px; }
+  #hoverwrap.dim { opacity: .45; }
+  #status { font-weight: 600; }
+</style>
+<body>
+  <h1>Spotiwidget Settings</h1>
+
+  <section>
+    <h2>Spotify</h2>
+    <div id="status">Not connected</div>
+    <label class="row">Client ID <input type="text" id="clientId" placeholder="from developer.spotify.com" spellcheck="false"></label>
+    <div class="hint">Create an app at <a href="#" id="dashLink">developer.spotify.com/dashboard</a> with redirect URI <b>http://127.0.0.1:8888/callback</b>, then paste its Client ID here.</div>
+    <p style="margin-top:10px">
+      <button class="action" id="connectBtn">Connect Spotify</button>
+    </p>
+  </section>
+
+  <section>
+    <h2>Display mode</h2>
+    <div class="radios" id="modeBtns">
+      <button data-mode="always">Always on</button>
+      <button data-mode="hover">On hover</button>
+      <button data-mode="off">Off</button>
+    </div>
+    <div id="hoverwrap">
+      <div class="hint" style="margin-top:10px">Hover reveal zone — drag to move, pull the edges to resize. The widget appears when the cursor touches this part of the top screen edge.</div>
+      <div id="strip"><div id="zone"><span class="h l"></span><span class="h r"></span></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Theme</h2>
+    <div class="radios" id="themeBtns">
+      <button data-theme="system">System</button>
+      <button data-theme="dark">Dark</button>
+      <button data-theme="light">Light</button>
+    </div>
+    <label class="row" style="margin-top:12px">Accent color <input type="color" id="accent"></label>
+    <label class="row">Custom background <span><input type="checkbox" id="bgOn"> <input type="color" id="bg" disabled></span></label>
+    <label class="row">Match album art colors <input type="checkbox" id="adaptive"></label>
+  </section>
+
+<script>
+  const $ = id => document.getElementById(id)
+  let cfg = null
+  let dragging = null // { mode: 'move'|'l'|'r', startX, zone: {...} }
+
+  function render() {
+    if (!cfg) return
+    $('clientId').value = cfg.clientId
+    for (const b of $('modeBtns').children) b.classList.toggle('on', b.dataset.mode === cfg.displayMode)
+    for (const b of $('themeBtns').children) b.classList.toggle('on', b.dataset.theme === cfg.theme)
+    $('accent').value = cfg.accent
+    $('bgOn').checked = !!cfg.bg
+    $('bg').disabled = !cfg.bg
+    if (cfg.bg) $('bg').value = cfg.bg
+    $('adaptive').checked = cfg.adaptive
+    $('hoverwrap').classList.toggle('dim', cfg.displayMode !== 'hover')
+    if (!dragging) renderZone()
+  }
+
+  function renderZone() {
+    const w = $('strip').clientWidth
+    $('zone').style.left = cfg.hotZone.start * w + 'px'
+    $('zone').style.width = cfg.hotZone.width * w + 'px'
+  }
+
+  spoti.onConfig(c => { cfg = c; render() })
+  spoti.getConfig().then(c => { cfg = c; render() })
+
+  spoti.onState(s => {
+    $('status').textContent = !s.connected ? (s.error || 'Not connected')
+      : `Connected as ${s.profileName || '…'}${!s.premium ? ' (free plan — controls disabled)' : ''}`
+    $('connectBtn').textContent = s.connected ? 'Disconnect' : 'Connect Spotify'
+    $('connectBtn').classList.toggle('secondary', s.connected)
+    $('connectBtn').dataset.connected = s.connected ? '1' : ''
+  })
+
+  $('connectBtn').onclick = () => $('connectBtn').dataset.connected ? spoti.disconnect() : spoti.connect()
+  $('dashLink').onclick = e => { e.preventDefault(); open('https://developer.spotify.com/dashboard') }
+
+  $('clientId').addEventListener('change', e => spoti.setConfig({ clientId: e.target.value.trim() }))
+  $('modeBtns').addEventListener('click', e => e.target.dataset.mode && spoti.setConfig({ displayMode: e.target.dataset.mode }))
+  $('themeBtns').addEventListener('click', e => e.target.dataset.theme && spoti.setConfig({ theme: e.target.dataset.theme }))
+  $('accent').addEventListener('input', e => spoti.setConfig({ accent: e.target.value }))
+  $('adaptive').addEventListener('change', e => spoti.setConfig({ adaptive: e.target.checked }))
+  $('bgOn').addEventListener('change', e => spoti.setConfig({ bg: e.target.checked ? $('bg').value || '#181818' : '' }))
+  $('bg').addEventListener('input', e => spoti.setConfig({ bg: e.target.value }))
+
+  // ---------- hot zone drag/resize ----------
+  $('zone').addEventListener('pointerdown', e => {
+    if (cfg.displayMode !== 'hover') return
+    const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move'
+    dragging = { mode, startX: e.clientX, zone: { ...cfg.hotZone } }
+    $('zone').setPointerCapture(e.pointerId)
+    e.preventDefault()
+  })
+  $('zone').addEventListener('pointermove', e => {
+    if (!dragging) return
+    const w = $('strip').clientWidth
+    const dx = (e.clientX - dragging.startX) / w
+    const z = dragging.zone
+    let start, width
+    if (dragging.mode === 'move') {
+      width = z.width
+      start = Math.max(0, Math.min(1 - width, z.start + dx))
+    } else if (dragging.mode === 'l') { // left handle: right edge stays put
+      const right = z.start + z.width
+      start = Math.max(0, Math.min(right - .04, z.start + dx))
+      width = right - start
+    } else { // right handle: left edge stays put
+      start = z.start
+      width = Math.max(.04, Math.min(1 - start, z.width + dx))
+    }
+    cfg.hotZone = { start, width }
+    renderZone()
+  })
+  $('zone').addEventListener('pointerup', () => {
+    if (!dragging) return
+    dragging = null
+    spoti.setConfig({ hotZone: cfg.hotZone })
+  })
+</script>
+</body>

@@ -1,0 +1,27 @@
+{
+  "name": "spotiwidget",
+  "productName": "Spotiwidget",
+  "version": "1.0.0",
+  "description": "Top-of-screen Spotify widget for macOS and Windows",
+  "main": "main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "mock": "SPOTIWIDGET_MOCK=1 electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.dylanhoule.spotiwidget",
+    "files": ["main.js", "preload.js", "widget.html", "settings.html", "assets/**"],
+    "mac": {
+      "category": "public.app-category.music",
+      "target": "dmg",
+      "extendInfo": { "LSUIElement": true }
+    },
+    "win": { "target": "nsis" }
+  }
+}

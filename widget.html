@@ -1,0 +1,245 @@
+<meta charset="utf-8">
+<title>Spotiwidget</title>
+<style>
+  :root {
+    --bg: rgba(24, 24, 24, .94);
+    --fg: #fff;
+    --muted: rgba(255, 255, 255, .62);
+    --accent: #1db954;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+  html, body { background: transparent; overflow: hidden; height: 100%; }
+  body { font: 13px/1.35 system-ui, sans-serif; }
+
+  #bar {
+    position: relative;
+    display: flex; align-items: center; gap: 12px;
+    height: 68px; margin: 0 14px;
+    padding: 0 14px 0 8px;
+    background: var(--bg); color: var(--fg);
+    border-radius: 0 0 16px 16px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .35);
+    transform: translateY(-110%);
+    transition: transform .22s ease, background .4s ease;
+    -webkit-app-region: drag;
+    overflow: hidden;
+  }
+  body.visible #bar { transform: translateY(0); }
+
+  #art {
+    width: 52px; height: 52px; border-radius: 8px;
+    background: rgba(128, 128, 128, .25); object-fit: cover; flex: none;
+  }
+  #meta { flex: 1; min-width: 0; }
+  #title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist.error { color: #e8963e; }
+
+  button {
+    -webkit-app-region: no-drag;
+    background: none; border: 0; color: var(--fg); cursor: pointer;
+    width: 34px; height: 34px; border-radius: 50%;
+    display: grid; place-items: center; flex: none;
+  }
+  button:hover { background: rgba(128, 128, 128, .22); }
+  button svg { fill: currentColor; }
+  #play { background: var(--accent); color: #fff; width: 38px; height: 38px; }
+  #play:hover { filter: brightness(1.12); }
+
+  #vol { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
+  #volume {
+    -webkit-app-region: no-drag; -webkit-appearance: none;
+    width: 76px; height: 4px; border-radius: 2px; outline: none; cursor: pointer;
+    background: linear-gradient(to right, var(--accent) var(--volpct, 50%), rgba(128, 128, 128, .35) var(--volpct, 50%));
+  }
+  #volume::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%;
+    background: var(--fg); border: 0;
+  }
+  #gear { width: 26px; height: 26px; color: var(--muted); opacity: 0; transition: opacity .15s; }
+  #bar:hover #gear { opacity: 1; }
+
+  #progress {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+    background: rgba(128, 128, 128, .25);
+  }
+  #progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s linear; }
+
+  #connect {
+    -webkit-app-region: no-drag;
+    width: auto; height: 32px; border-radius: 16px; padding: 0 16px;
+    background: var(--accent); color: #fff; font-weight: 600; font-size: 13px;
+    display: none;
+  }
+  body.disconnected #controls, body.disconnected #vol { display: none; }
+  body.disconnected #connect { display: block; }
+  body.nopremium #controls button, body.nopremium #volume { opacity: .35; pointer-events: none; }
+  #controls { display: flex; align-items: center; gap: 2px; }
+</style>
+<body>
+  <div id="bar">
+    <img id="art" alt="">
+    <div id="meta">
+      <div id="title">Spotiwidget</div>
+      <div id="artist">Not connected</div>
+    </div>
+    <button id="connect">Connect Spotify</button>
+    <div id="controls">
+      <button id="prev" title="Previous"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 2h2v12H3zM13 2v12L5.5 8z"/></svg></button>
+      <button id="play" title="Play/Pause"><svg id="ic-play" width="15" height="15" viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg><svg id="ic-pause" width="15" height="15" viewBox="0 0 16 16" style="display:none"><path d="M3.5 2h3v12h-3zM9.5 2h3v12h-3z"/></svg></button>
+      <button id="next" title="Next"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM3 2l7.5 6L3 14z"/></svg></button>
+    </div>
+    <div id="vol">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M2 6v4h3l4 3V3L5 6zM11 5.5a3.5 3.5 0 010 5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M2 6v4h3l4 3V3L5 6z"/></svg>
+      <input id="volume" type="range" min="0" max="100" value="50" title="Volume">
+    </div>
+    <button id="gear" title="Settings"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 5a3 3 0 100 6 3 3 0 000-6zm6.3 3.8l1.2.9-1.2 2.1-1.4-.5c-.4.4-.9.7-1.4.9L11.2 14H8.8l-.3-1.8a4.6 4.6 0 01-1.4-.9l-1.4.5-1.2-2.1 1.2-.9a4.7 4.7 0 010-1.6l-1.2-.9 1.2-2.1 1.4.5c.4-.4.9-.7 1.4-.9L8.8 2h2.4l.3 1.8c.5.2 1 .5 1.4.9l1.4-.5 1.2 2.1-1.2.9a4.7 4.7 0 010 1.6z" transform="translate(-1.5 0)"/></svg></button>
+    <div id="progress"><i></i></div>
+  </div>
+
+<script>
+  const $ = id => document.getElementById(id)
+  let cfg = null
+  let state = null
+  let artColor = null // { r, g, b } dominant color of current art
+  let volDebounce
+  // time-bounded (not a drag flag: a lost pointerup would wedge a flag forever)
+  let volHoldUntil = 0 // ignore incoming (stale) volume states briefly around local changes
+
+  // ---------- theme ----------
+  const darkQuery = matchMedia('(prefers-color-scheme: dark)')
+  darkQuery.addEventListener('change', applyTheme)
+
+  function applyTheme() {
+    if (!cfg) return
+    const dark = cfg.theme === 'dark' || (cfg.theme === 'system' && darkQuery.matches)
+    const st = document.documentElement.style
+    const customBg = okHex(cfg.bg) ? cfg.bg : ''
+    let accent = okHex(cfg.accent) ? cfg.accent : '#1db954'
+    let bg = customBg ? hexToRgba(customBg, .94) : (dark ? 'rgba(24,24,24,.94)' : 'rgba(248,248,248,.94)')
+    let fg = dark ? '#fff' : '#151515'
+    if (cfg.adaptive && artColor) {
+      const c = `rgb(${artColor.r} ${artColor.g} ${artColor.b})`
+      // ponytail: naive tinting; a proper palette lib if this ever looks bad
+      accent = contrastAccent(artColor, dark)
+      bg = `color-mix(in srgb, ${c} ${dark ? 26 : 18}%, ${dark ? 'rgb(20,20,20)' : 'rgb(248,248,248)'})`
+      bg = `color-mix(in srgb, ${bg} 94%, transparent)`
+    }
+    if (customBg && !(cfg.adaptive && artColor)) {
+      const n = parseInt(customBg.slice(1), 16)
+      fg = luma3(n >> 16 & 255, n >> 8 & 255, n & 255) > 140 ? '#151515' : '#fff'
+    }
+    st.setProperty('--accent', accent)
+    st.setProperty('--bg', bg)
+    st.setProperty('--fg', fg)
+    st.setProperty('--muted', fg === '#fff' ? 'rgba(255,255,255,.62)' : 'rgba(0,0,0,.55)')
+  }
+
+  const okHex = h => /^#[0-9a-fA-F]{6}$/.test(h || '')
+  const hexToRgba = (hex, a) => {
+    const n = parseInt(hex.slice(1), 16)
+    return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`
+  }
+  const luma3 = (r, g, b) => .299 * r + .587 * g + .114 * b
+  // nudge the dominant color toward readable contrast for the current theme
+  function contrastAccent(c, dark) {
+    let { r, g, b } = c
+    const target = dark ? 255 : 0
+    for (let i = 0; i < 20 && (dark ? luma3(r, g, b) < 110 : luma3(r, g, b) > 175); i++) {
+      r += (target - r) * .15; g += (target - g) * .15; b += (target - b) * .15
+    }
+    return `rgb(${r | 0} ${g | 0} ${b | 0})`
+  }
+
+  // dominant color: 32x32 downsample, 3-bit RGB buckets scored by count x saturation
+  function extractColor(img) {
+    const c = document.createElement('canvas')
+    c.width = c.height = 32
+    const x = c.getContext('2d')
+    x.drawImage(img, 0, 0, 32, 32)
+    const d = x.getImageData(0, 0, 32, 32).data
+    const buckets = new Map()
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2]
+      const max = Math.max(r, g, b), min = Math.min(r, g, b)
+      const sat = max ? (max - min) / max : 0
+      const usable = max > 40 && max < 250 ? 1 : .1 // skip near-black/near-white
+      const key = (r >> 5) << 6 | (g >> 5) << 3 | (b >> 5)
+      const bk = buckets.get(key) || { r: 0, g: 0, b: 0, n: 0, score: 0 }
+      bk.r += r; bk.g += g; bk.b += b; bk.n++
+      bk.score += (0.2 + sat) * usable
+      buckets.set(key, bk)
+    }
+    const best = [...buckets.values()].sort((a, b) => b.score - a.score)[0]
+    return { r: best.r / best.n | 0, g: best.g / best.n | 0, b: best.b / best.n | 0 }
+  }
+
+  $('art').addEventListener('load', () => {
+    artColor = extractColor($('art'))
+    applyTheme()
+  })
+
+  // ---------- state ----------
+  spoti.onState(s => {
+    state = s
+    document.body.classList.toggle('disconnected', !s.connected)
+    document.body.classList.toggle('nopremium', s.connected && !s.premium)
+    if (s.art) {
+      if ($('art').dataset.src !== s.art) { $('art').dataset.src = s.art; $('art').src = s.art }
+    } else {
+      $('art').removeAttribute('src'); $('art').dataset.src = ''
+      artColor = null; applyTheme()
+    }
+    $('title').textContent = !s.connected ? 'Spotiwidget'
+      : s.track || 'Nothing playing'
+    const sub = s.error ? s.error // e.g. "session expired" must survive the disconnected state
+      : !s.connected ? 'Not connected'
+      : s.track ? s.artist
+      : 'Play something in Spotify'
+    $('artist').textContent = sub
+    $('artist').classList.toggle('error', !!s.error)
+    $('artist').title = s.connected && !s.premium ? 'Spotify Premium is required for playback controls' : ''
+    $('ic-play').style.display = s.playing ? 'none' : ''
+    $('ic-pause').style.display = s.playing ? '' : 'none'
+    if (Date.now() > volHoldUntil && s.volume != null) setVolUI(s.volume)
+    $('vol').style.visibility = s.volume == null ? 'hidden' : ''
+    renderProgress()
+  })
+
+  spoti.onConfig(c => { cfg = c; applyTheme() })
+  spoti.getConfig().then(c => { cfg = c; applyTheme() })
+
+  spoti.onSlide(v => document.body.classList.toggle('visible', v))
+
+  // ---------- progress (interpolated between polls) ----------
+  function renderProgress() {
+    if (!state || !state.durationMs) { $('progress').firstElementChild.style.width = '0'; return }
+    const p = state.playing ? state.progressMs + (Date.now() - state.fetchedAt) : state.progressMs
+    $('progress').firstElementChild.style.width = Math.min(100, p / state.durationMs * 100) + '%'
+  }
+  setInterval(renderProgress, 250)
+
+  // ---------- controls ----------
+  $('play').onclick = () => { if (state) spoti.control(state.playing ? 'pause' : 'play') }
+  $('prev').onclick = () => spoti.control('previous')
+  $('next').onclick = () => spoti.control('next')
+  $('connect').onclick = () => spoti.connect()
+  $('gear').onclick = () => spoti.openSettings()
+
+  function setVolUI(v) {
+    $('volume').value = v
+    $('volume').style.setProperty('--volpct', v + '%')
+  }
+  $('volume').addEventListener('pointerdown', () => { volHoldUntil = Date.now() + 1500 })
+  $('volume').addEventListener('input', e => {
+    const v = +e.target.value // capture now — a state push may rewrite the slider before the debounce fires
+    setVolUI(v)
+    volHoldUntil = Date.now() + 1500
+    clearTimeout(volDebounce)
+    volDebounce = setTimeout(() => spoti.control('volume', v), 180)
+  })
+
+  // hover mode: retract when the pointer leaves the bar
+  document.body.addEventListener('mouseleave', () => spoti.hideWidget())
+</script>
+</body>
