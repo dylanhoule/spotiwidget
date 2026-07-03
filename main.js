@@ -10,16 +10,19 @@ const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-cu
 const MOCK = process.env.SPOTIWIDGET_MOCK === '1'
 const WIDGET_W = 560
 const WIDGET_H = 96
+const MIN_SCALE = 0.7, MAX_SCALE = 1.8
+const SIZE_PRESETS = { Small: 0.8, Medium: 1, Large: 1.2, 'Extra large': 1.4 }
+const clampScale = s => Math.max(MIN_SCALE, Math.min(MAX_SCALE, s || 1))
 
 const DEFAULTS = {
   displayMode: 'always', // 'always' | 'hover' | 'off'
-  hotZone: { start: 0.35, width: 0.3 }, // fractions of primary display width
   theme: 'system', // 'system' | 'dark' | 'light'
   accent: '#1db954',
   bg: '', // '' = theme default
   adaptive: true,
   clientId: '',
   widgetX: null,
+  scale: 1,
 }
 
 let cfg
@@ -34,6 +37,7 @@ let errorHoldUntil = 0 // keep control errors readable past the next poll
 let quitting = false
 let widgetVisible = false
 let pollTimer, hoverTimer, hideTimer, saveXTimer
+let resizing = false, resizeTimer, resizeFailsafe
 let backoffUntil = 0
 let lastArt = { url: '', data: '' }
 
@@ -49,6 +53,7 @@ function setCfg(patch) {
   Object.assign(cfg, patch)
   fs.writeFileSync(cfgPath(), JSON.stringify(cfg, null, 2))
   for (const w of [widget, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('config', cfg)
+  if ('scale' in patch) applyScale()
   applyDisplayMode()
   rebuildTray()
 }
@@ -305,16 +310,51 @@ function mockControl(action, value) {
 
 // ---------- windows ----------
 const topY = () => screen.getPrimaryDisplay().workArea.y
+const widgetW = () => Math.round(WIDGET_W * cfg.scale)
+const widgetH = () => Math.round(WIDGET_H * cfg.scale)
+
+function clampX(x) {
+  const { workArea } = screen.getPrimaryDisplay()
+  return Math.max(workArea.x, Math.min(x, workArea.x + workArea.width - widgetW()))
+}
 
 function defaultX() {
   const { workArea } = screen.getPrimaryDisplay()
-  const x = cfg.widgetX ?? Math.round(workArea.x + (workArea.width - WIDGET_W) / 2)
-  return Math.max(workArea.x, Math.min(x, workArea.x + workArea.width - WIDGET_W))
+  return clampX(cfg.widgetX ?? Math.round(workArea.x + (workArea.width - widgetW()) / 2))
+}
+
+function applyScale() {
+  if (!widget || widget.isDestroyed()) return
+  const b = widget.getBounds()
+  widget.webContents.setZoomFactor(cfg.scale)
+  widget.setBounds({ x: clampX(b.x), y: topY(), width: widgetW(), height: widgetH() })
+}
+
+// corner-drag: track the cursor in main (unaffected by page zoom), left edge anchored, aspect locked
+function startResize() {
+  if (resizing || !widget || widget.isDestroyed()) return
+  resizing = true
+  resizeTimer = setInterval(() => {
+    const b = widget.getBounds()
+    cfg.scale = clampScale((screen.getCursorScreenPoint().x - b.x) / WIDGET_W)
+    widget.webContents.setZoomFactor(cfg.scale)
+    widget.setBounds({ x: b.x, y: b.y, width: widgetW(), height: widgetH() })
+  }, 20)
+  clearTimeout(resizeFailsafe)
+  resizeFailsafe = setTimeout(stopResize, 15000) // belt for a lost pointerup
+}
+
+function stopResize() {
+  if (!resizing) return
+  resizing = false
+  clearInterval(resizeTimer)
+  clearTimeout(resizeFailsafe)
+  setCfg({ scale: cfg.scale }) // persist + re-broadcast + refresh tray check state
 }
 
 function createWidget() {
   widget = new BrowserWindow({
-    width: WIDGET_W, height: WIDGET_H, x: defaultX(), y: topY(),
+    width: widgetW(), height: widgetH(), x: defaultX(), y: topY(),
     frame: false, transparent: true, resizable: false, movable: true,
     alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false,
     focusable: true, fullscreenable: false, minimizable: false, maximizable: false,
@@ -332,6 +372,7 @@ function createWidget() {
     saveXTimer = setTimeout(() => { cfg.widgetX = x; setCfg({}) }, 400)
   })
   widget.webContents.on('did-finish-load', () => {
+    widget.webContents.setZoomFactor(cfg.scale)
     widget.webContents.send('config', cfg)
     pushState()
     applyDisplayMode()
@@ -387,11 +428,11 @@ function applyDisplayMode() {
 
 function checkHover() {
   const pt = screen.getCursorScreenPoint()
-  const d = screen.getPrimaryDisplay() // ponytail: hover zone lives on the primary display; per-display zones if anyone asks
-  const zx = d.bounds.x + cfg.hotZone.start * d.bounds.width
-  const zw = Math.max(40, cfg.hotZone.width * d.bounds.width)
-  const inZone = pt.y >= d.bounds.y && pt.y <= d.bounds.y + 3 && pt.x >= zx && pt.x <= zx + zw
-  const b = widget.getBounds()
+  const d = screen.getPrimaryDisplay() // ponytail: top-edge check lives on the primary display; per-display if anyone asks
+  const b = widget.getBounds() // trigger follows the widget's actual footprint
+  const pad = 12 // small grab margin around the bar's width
+  const inZone = pt.y >= d.bounds.y && pt.y <= d.bounds.y + 3 &&
+                 pt.x >= b.x - pad && pt.x <= b.x + b.width + pad
   // corridor from the top edge down through the widget, so crossing the macOS menu bar doesn't flicker it away
   const overWidget = widgetVisible && pt.x >= b.x - 8 && pt.x <= b.x + b.width + 8 && pt.y <= b.y + b.height + 8
   if (inZone && !widgetVisible) showWidget()
@@ -419,6 +460,10 @@ function rebuildTray() {
       label, type: 'radio', checked: cfg.displayMode === m, click: () => setCfg({ displayMode: m }),
     })),
     { type: 'separator' },
+    { label: 'Widget size', submenu: Object.entries(SIZE_PRESETS).map(([label, v]) => ({
+      label, type: 'radio', checked: Math.abs(cfg.scale - v) < 0.03, click: () => setCfg({ scale: v }),
+    })) },
+    { type: 'separator' },
     { label: 'Settings…', click: openSettings },
     tokens
       ? { label: `Disconnect Spotify${profile ? ` (${profile.name})` : ''}`, click: disconnect }
@@ -435,6 +480,8 @@ ipcMain.on('control', (e, action, value) => control(action, value))
 ipcMain.on('connect', connectSpotify)
 ipcMain.on('disconnect', disconnect)
 ipcMain.on('open-settings', openSettings)
+ipcMain.on('resize:start', startResize)
+ipcMain.on('resize:end', stopResize)
 ipcMain.on('widget:hide', () => { // mouseleave from the bar: same grace period as checkHover, which can still cancel it
   if (cfg.displayMode !== 'hover' || hideTimer) return
   hideTimer = setTimeout(() => { hideTimer = null; hideWidget() }, 500)
@@ -462,7 +509,8 @@ else app.whenReady().then(() => {
     const pt = screen.getCursorScreenPoint()
     const b = widget.getBounds()
     // ponytail: full window width + a little under the bar, so slider drags that overshoot don't lose their pointerup
-    const over = pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + 80
+    // stay interactive through a corner-drag even as the cursor rides the growing right/bottom edge
+    const over = resizing || (pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height)
     if (over !== interactive) {
       interactive = over
       widget.setIgnoreMouseEvents(!over, { forward: true })

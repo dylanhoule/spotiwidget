@@ -26,22 +26,6 @@
   button.action.secondary { background: transparent; border: 1px solid var(--line); color: var(--fg); }
   .hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
   .hint a { color: var(--accent); }
-
-  /* hover hot-zone editor: a miniature of the screen's top edge */
-  #strip {
-    position: relative; height: 30px; border: 1px solid var(--line); border-radius: 8px;
-    background: repeating-linear-gradient(90deg, transparent 0 9px, var(--line) 9px 10px);
-    margin-top: 8px; overflow: hidden; touch-action: none;
-  }
-  #zone {
-    position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 45%, transparent);
-    border: 1px solid var(--accent); border-radius: 6px; cursor: grab;
-  }
-  #zone .h {
-    position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize;
-  }
-  #zone .h.l { left: -2px; } #zone .h.r { right: -2px; }
-  #hoverwrap.dim { opacity: .45; }
   #status { font-weight: 600; }
 </style>
 <body>
@@ -64,10 +48,18 @@
       <button data-mode="hover">On hover</button>
       <button data-mode="off">Off</button>
     </div>
-    <div id="hoverwrap">
-      <div class="hint" style="margin-top:10px">Hover reveal zone — drag to move, pull the edges to resize. The widget appears when the cursor touches this part of the top screen edge.</div>
-      <div id="strip"><div id="zone"><span class="h l"></span><span class="h r"></span></div></div>
+    <div class="hint" style="margin-top:10px">On hover, the widget hides at the top edge and reveals when the cursor touches the top of the screen where the widget sits — drag the widget to move that spot.</div>
+  </section>
+
+  <section>
+    <h2>Widget size</h2>
+    <div class="radios" id="sizeBtns">
+      <button data-scale="0.8">Small</button>
+      <button data-scale="1">Medium</button>
+      <button data-scale="1.2">Large</button>
+      <button data-scale="1.4">Extra large</button>
     </div>
+    <div class="hint" style="margin-top:8px">Or drag the bottom-right corner of the widget to fine-tune.</div>
   </section>
 
   <section>
@@ -85,26 +77,18 @@
 <script>
   const $ = id => document.getElementById(id)
   let cfg = null
-  let dragging = null // { mode: 'move'|'l'|'r', startX, zone: {...} }
 
   function render() {
     if (!cfg) return
     $('clientId').value = cfg.clientId
     for (const b of $('modeBtns').children) b.classList.toggle('on', b.dataset.mode === cfg.displayMode)
     for (const b of $('themeBtns').children) b.classList.toggle('on', b.dataset.theme === cfg.theme)
+    for (const b of $('sizeBtns').children) b.classList.toggle('on', Math.abs(+b.dataset.scale - cfg.scale) < 0.03)
     $('accent').value = cfg.accent
     $('bgOn').checked = !!cfg.bg
     $('bg').disabled = !cfg.bg
     if (cfg.bg) $('bg').value = cfg.bg
     $('adaptive').checked = cfg.adaptive
-    $('hoverwrap').classList.toggle('dim', cfg.displayMode !== 'hover')
-    if (!dragging) renderZone()
-  }
-
-  function renderZone() {
-    const w = $('strip').clientWidth
-    $('zone').style.left = cfg.hotZone.start * w + 'px'
-    $('zone').style.width = cfg.hotZone.width * w + 'px'
   }
 
   spoti.onConfig(c => { cfg = c; render() })
@@ -124,43 +108,10 @@
   $('clientId').addEventListener('change', e => spoti.setConfig({ clientId: e.target.value.trim() }))
   $('modeBtns').addEventListener('click', e => e.target.dataset.mode && spoti.setConfig({ displayMode: e.target.dataset.mode }))
   $('themeBtns').addEventListener('click', e => e.target.dataset.theme && spoti.setConfig({ theme: e.target.dataset.theme }))
+  $('sizeBtns').addEventListener('click', e => e.target.dataset.scale && spoti.setConfig({ scale: +e.target.dataset.scale }))
   $('accent').addEventListener('input', e => spoti.setConfig({ accent: e.target.value }))
   $('adaptive').addEventListener('change', e => spoti.setConfig({ adaptive: e.target.checked }))
   $('bgOn').addEventListener('change', e => spoti.setConfig({ bg: e.target.checked ? $('bg').value || '#181818' : '' }))
   $('bg').addEventListener('input', e => spoti.setConfig({ bg: e.target.value }))
-
-  // ---------- hot zone drag/resize ----------
-  $('zone').addEventListener('pointerdown', e => {
-    if (cfg.displayMode !== 'hover') return
-    const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move'
-    dragging = { mode, startX: e.clientX, zone: { ...cfg.hotZone } }
-    $('zone').setPointerCapture(e.pointerId)
-    e.preventDefault()
-  })
-  $('zone').addEventListener('pointermove', e => {
-    if (!dragging) return
-    const w = $('strip').clientWidth
-    const dx = (e.clientX - dragging.startX) / w
-    const z = dragging.zone
-    let start, width
-    if (dragging.mode === 'move') {
-      width = z.width
-      start = Math.max(0, Math.min(1 - width, z.start + dx))
-    } else if (dragging.mode === 'l') { // left handle: right edge stays put
-      const right = z.start + z.width
-      start = Math.max(0, Math.min(right - .04, z.start + dx))
-      width = right - start
-    } else { // right handle: left edge stays put
-      start = z.start
-      width = Math.max(.04, Math.min(1 - start, z.width + dx))
-    }
-    cfg.hotZone = { start, width }
-    renderZone()
-  })
-  $('zone').addEventListener('pointerup', () => {
-    if (!dragging) return
-    dragging = null
-    spoti.setConfig({ hotZone: cfg.hotZone })
-  })
 </script>
 </body>

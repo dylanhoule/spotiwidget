@@ -14,7 +14,7 @@
   #bar {
     position: relative;
     display: flex; align-items: center; gap: 12px;
-    height: 68px; margin: 0 14px;
+    height: 68px; margin: -2px 14px 0; /* ponytail: -2px top bleed hides the sub-pixel translucent seam at the window's top edge; clipped by the window. 1-3px if a HiDPI display still shows a hair */
     padding: 0 14px 0 8px;
     background: var(--bg); color: var(--fg);
     border-radius: 0 0 16px 16px;
@@ -46,18 +46,31 @@
   #play { background: var(--accent); color: #fff; width: 38px; height: 38px; }
   #play:hover { filter: brightness(1.12); }
 
-  #vol { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
+  #vol { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted);
+    -webkit-app-region: no-drag; align-self: stretch; } /* full-height no-drag zone so the thin slider's surroundings don't grab the window */
   #volume {
     -webkit-app-region: no-drag; -webkit-appearance: none;
-    width: 76px; height: 4px; border-radius: 2px; outline: none; cursor: pointer;
+    width: 76px; height: 40px; background: transparent; outline: none; cursor: pointer; /* tall hit target; visible track drawn on the pseudo below */
+  }
+  #volume::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px;
     background: linear-gradient(to right, var(--accent) var(--volpct, 50%), rgba(128, 128, 128, .35) var(--volpct, 50%));
   }
   #volume::-webkit-slider-thumb {
     -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%;
-    background: var(--fg); border: 0;
+    background: var(--fg); border: 0; margin-top: -3.5px; /* center 11px thumb on 4px track */
   }
   #gear { width: 26px; height: 26px; color: var(--muted); opacity: 0; transition: opacity .15s; }
   #bar:hover #gear { opacity: 1; }
+
+  #resize {
+    -webkit-app-region: no-drag;
+    position: absolute; right: 5px; bottom: 4px; width: 12px; height: 12px;
+    cursor: nwse-resize; opacity: 0; transition: opacity .15s;
+    background: repeating-linear-gradient(-45deg, var(--muted) 0 1px, transparent 1px 3px);
+    -webkit-mask: linear-gradient(-45deg, transparent 42%, #000 42%); /* keep only the bottom-right grip triangle */
+  }
+  #bar:hover #resize { opacity: .7; }
 
   #progress {
     position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
@@ -95,6 +108,7 @@
     </div>
     <button id="gear" title="Settings"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 5a3 3 0 100 6 3 3 0 000-6zm6.3 3.8l1.2.9-1.2 2.1-1.4-.5c-.4.4-.9.7-1.4.9L11.2 14H8.8l-.3-1.8a4.6 4.6 0 01-1.4-.9l-1.4.5-1.2-2.1 1.2-.9a4.7 4.7 0 010-1.6l-1.2-.9 1.2-2.1 1.4.5c.4-.4.9-.7 1.4-.9L8.8 2h2.4l.3 1.8c.5.2 1 .5 1.4.9l1.4-.5 1.2 2.1-1.2.9a4.7 4.7 0 010 1.6z" transform="translate(-1.5 0)"/></svg></button>
     <div id="progress"><i></i></div>
+    <div id="resize" title="Drag to resize"></div>
   </div>
 
 <script>
@@ -103,6 +117,7 @@
   let state = null
   let artColor = null // { r, g, b } dominant color of current art
   let volDebounce
+  let volLast = 0 // last time we sent a volume command — throttles live sends during a drag
   // time-bounded (not a drag flag: a lost pointerup would wedge a flag forever)
   let volHoldUntil = 0 // ignore incoming (stale) volume states briefly around local changes
 
@@ -232,12 +247,25 @@
   }
   $('volume').addEventListener('pointerdown', () => { volHoldUntil = Date.now() + 1500 })
   $('volume').addEventListener('input', e => {
-    const v = +e.target.value // capture now — a state push may rewrite the slider before the debounce fires
+    const v = +e.target.value // capture now — a state push may rewrite the slider before the timer fires
     setVolUI(v)
     volHoldUntil = Date.now() + 1500
-    clearTimeout(volDebounce)
-    volDebounce = setTimeout(() => spoti.control('volume', v), 180)
+    const now = Date.now()
+    if (now - volLast >= 150) { // throttle: send live while dragging, not just on release
+      volLast = now
+      spoti.control('volume', v)
+    }
+    clearTimeout(volDebounce) // trailing: guarantee the final released value lands
+    volDebounce = setTimeout(() => { volLast = Date.now(); spoti.control('volume', v) }, 150)
   })
+
+  // corner drag: main tracks the cursor and does the geometry; pointer capture keeps the up event ours
+  $('resize').addEventListener('pointerdown', e => {
+    e.preventDefault()
+    e.target.setPointerCapture(e.pointerId)
+    spoti.resizeStart()
+  })
+  $('resize').addEventListener('pointerup', () => spoti.resizeEnd())
 
   // hover mode: retract when the pointer leaves the bar
   document.body.addEventListener('mouseleave', () => spoti.hideWidget())
