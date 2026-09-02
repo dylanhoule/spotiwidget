@@ -1,4 +1,4 @@
-# Spotiwidget
+# Wavebar
 
 A frameless, always-on-top Spotify widget pinned to the top edge of your screen (macOS + Windows). Lives in the tray, shows now-playing with album art, and gives play/pause/skip/volume controls.
 
@@ -29,7 +29,7 @@ npm run dist
    (Spotify requires the `127.0.0.1` loopback form — `localhost` is not accepted.)
 3. Check the **Web API** box and save.
 4. Copy the app's **Client ID**.
-5. Launch Spotiwidget → tray icon → **Settings…** → paste the Client ID → **Connect Spotify**. Your browser opens Spotify's consent page; approve it.
+5. Launch Wavebar → tray icon → **Settings…** → paste the Client ID → **Connect Spotify**. Your browser opens Spotify's consent page; approve it.
 
 The app uses Authorization Code + PKCE, so no client secret is needed. Requested scopes: `user-read-playback-state`, `user-modify-playback-state`, `user-read-currently-playing`, plus `user-read-private` (needed to detect Premium vs free plan). Tokens are stored encrypted with the OS keychain (Electron `safeStorage`) in the app's user-data folder; settings live in `config.json` next to them.
 
